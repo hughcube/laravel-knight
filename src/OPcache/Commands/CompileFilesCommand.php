@@ -35,6 +35,7 @@ class CompileFilesCommand extends Command
                             {--with-app-files=1 : Include app files (default: 1) }
                             {--with-composer-files=1 : Include composer class files (default: 1) }
                             {--without-vendor : Exclude vendor files when using composer files }
+                            {--without-preload : Exclude preload.php and preloaded files }
                             {--timeout= : The process timeout in seconds, or 0/null for no timeout (default: none) }';
 
     /**
@@ -81,6 +82,37 @@ class CompileFilesCommand extends Command
             )
             ->unique()->values();
 
+        // 避开 preload.php 和 create_preload.php 自身
+        $preload = base_path('preload.php');
+        $createPreload = base_path('create_preload.php');
+        $alwaysExcluded = array_filter([
+            is_file($preload) ? (realpath($preload) ?: $preload) : null,
+            is_file($createPreload) ? (realpath($createPreload) ?: $createPreload) : null,
+        ]);
+        if (! empty($alwaysExcluded)) {
+            $alwaysExcludedMap = array_flip($alwaysExcluded);
+            $scripts = $scripts->reject(function ($file) use ($alwaysExcludedMap) {
+                $real = realpath($file) ?: $file;
+
+                return isset($alwaysExcludedMap[$real]) || isset($alwaysExcludedMap[$file]);
+            })->values();
+        }
+
+        $preloadedCount = 0;
+        if ($this->isWithoutPreload()) {
+            $preloadedFiles = $this->getPreloadedFiles();
+            if (! empty($preloadedFiles)) {
+                $preloadedMap = array_flip($preloadedFiles);
+                $beforeCount = $scripts->count();
+                $scripts = $scripts->reject(function ($file) use ($preloadedMap) {
+                    $real = realpath($file) ?: $file;
+
+                    return isset($preloadedMap[$real]) || isset($preloadedMap[$file]);
+                })->values();
+                $preloadedCount = $beforeCount - $scripts->count();
+            }
+        }
+
         $this->info('Collecting files to compile...');
         $this->info(sprintf('  - App files: %d', $appFiles->count()));
         $this->info(sprintf('  - Composer files: %d', $composerFiles->count()));
@@ -92,6 +124,9 @@ class CompileFilesCommand extends Command
         }
         if ($octaneFiles->isNotEmpty()) {
             $this->info(sprintf('  - Octane files: %d', $octaneFiles->count()));
+        }
+        if ($preloadedCount > 0) {
+            $this->info(sprintf('  - Preloaded files excluded: %d', $preloadedCount));
         }
         $this->info(sprintf('Total unique files to compile: %d', $scripts->count()));
 
@@ -373,5 +408,94 @@ class CompileFilesCommand extends Command
         $timeout = (float) $timeout;
 
         return $timeout > 0 ? $timeout : null;
+    }
+
+    /**
+     * 判断是否开启了 --without-preload.
+     *
+     * @return bool
+     */
+    protected function isWithoutPreload(): bool
+    {
+        try {
+            return (bool) $this->option('without-preload');
+        } catch (Throwable $e) {
+            return false;
+        }
+    }
+
+    /**
+     * 获取 preload.php 中已被预加载的文件清单及 preload 自身文件.
+     *
+     * @return array
+     */
+    protected function getPreloadedFiles(): array
+    {
+        $files = [];
+
+        $preloadFile = base_path('preload.php');
+        if (! is_file($preloadFile)) {
+            $iniPreload = ini_get('opcache.preload');
+            if (! empty($iniPreload) && is_file($iniPreload)) {
+                $preloadFile = $iniPreload;
+            }
+        }
+
+        if (is_file(base_path('preload.php'))) {
+            $files[] = realpath(base_path('preload.php')) ?: base_path('preload.php');
+        }
+        if (is_file(base_path('create_preload.php'))) {
+            $files[] = realpath(base_path('create_preload.php')) ?: base_path('create_preload.php');
+        }
+
+        if (! is_file($preloadFile)) {
+            return array_values(array_filter(array_unique($files)));
+        }
+
+        $content = @file_get_contents($preloadFile);
+        if (empty($content)) {
+            return array_values(array_filter(array_unique($files)));
+        }
+
+        // 1. 提取直接 require / include / opcache_compile_file 的路径
+        $includePattern = '/(?:require_once|require|include_once|include|opcache_compile_file)\s*\(?\s*[\'"]([^\'"]+)[\'"]/i';
+        if (preg_match_all($includePattern, $content, $matches)) {
+            foreach ($matches[1] as $path) {
+                if (is_file($path)) {
+                    $files[] = realpath($path) ?: $path;
+                } elseif (is_file(base_path($path))) {
+                    $files[] = realpath(base_path($path)) ?: base_path($path);
+                }
+            }
+        }
+
+        // 2. 提取 class_exists / interface_exists / trait_exists 的类名并映射到文件
+        $classPattern = '/(?:class_exists|interface_exists|trait_exists)\s*\(\s*[\'"]([^\'"]+)[\'"]/i';
+        if (preg_match_all($classPattern, $content, $matches)) {
+            $classMap = [];
+            $classMapFile = base_path('vendor/composer/autoload_classmap.php');
+            if (is_file($classMapFile)) {
+                $classMap = (array) require $classMapFile;
+            }
+
+            foreach ($matches[1] as $class) {
+                if (isset($classMap[$class]) && is_file($classMap[$class])) {
+                    $files[] = realpath($classMap[$class]) ?: $classMap[$class];
+                    continue;
+                }
+
+                try {
+                    if (class_exists($class, false) || interface_exists($class, false) || trait_exists($class, false)) {
+                        $ref = new \ReflectionClass($class);
+                        if ($fileName = $ref->getFileName()) {
+                            $files[] = realpath($fileName) ?: $fileName;
+                        }
+                    }
+                } catch (Throwable $e) {
+                }
+            }
+        }
+
+        return array_values(array_filter(array_unique($files)));
     }
 }
