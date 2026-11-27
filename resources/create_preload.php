@@ -16,22 +16,40 @@ $defaultConfig = [
      * 需显式预加载的命名空间白名单
      */
     'include_namespaces' => [
+        // 业务应用与核心工具套件
         'App\\',
-        'HughCube\\Laravel\\Knight\\',
-        'HughCube\\Laravel\\Octane\\',
+        'HughCube\\',
+        'Laravel\\Octane\\',
+
+        // Laravel 核心基础契约与容器
         'Illuminate\\Contracts\\',
         'Illuminate\\Container\\',
+        'Illuminate\\Foundation\\',
+        'Illuminate\\Support\\',
+        'Illuminate\\Pipeline\\',
+
+        // HTTP / 路由 / 鉴权 / 表单校验 / 国际化
         'Illuminate\\Routing\\',
         'Illuminate\\Http\\',
-        'Illuminate\\Pipeline\\',
-        'Illuminate\\Support\\',
-        'Illuminate\\Database\\Eloquent\\',
-        'Illuminate\\Database\\Query\\',
-        'Illuminate\\Events\\',
-        'Illuminate\\Cache\\',
+        'Illuminate\\Auth\\',
         'Illuminate\\Validation\\',
         'Illuminate\\Translation\\',
+
+        // 数据库与缓存 (Database 涵盖 Manager, Connection, Grammars, Eloquent, Query)
+        'Illuminate\\Database\\',
+        'Illuminate\\Cache\\',
+
+        // 事件 / 异步与任务调度 / 日志
+        'Illuminate\\Events\\',
+        'Illuminate\\Bus\\',
+        'Illuminate\\Queue\\',
+        'Illuminate\\Log\\',
+
+        // 高频核心第三方组件
+        'Carbon\\',
+        'Psr\\',
         'Symfony\\Component\\HttpFoundation\\',
+        'Laravel\\SerializableClosure\\',
     ],
 
     /**
@@ -54,6 +72,7 @@ $defaultConfig = [
         'Clockwork\\',
         'Illuminate\\Testing\\',
         'Database\\Migrations\\',
+        'Database\\Seeders\\',
         'Barryvdh\\LaravelIdeHelper\\',
         'Laravel\\Sail\\',
         'Laravel\\Pail\\',
