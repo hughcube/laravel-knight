@@ -271,7 +271,8 @@ class MultipleModelBatchFinder
     protected function fetchMissedAndCache(CacheInterface $cache, array $missed, array &$results): void
     {
         $cacheItems = [];
-        $ttl = null;
+        $ttl = 3600;
+        $ttlResolved = false;
 
         foreach ($missed as $class => $data) {
             $model = $this->getModel($class);
@@ -282,8 +283,9 @@ class MultipleModelBatchFinder
             }
 
             // 获取 TTL
-            if (null === $ttl) {
+            if (! $ttlResolved) {
                 $ttl = $model->getCacheTtl();
+                $ttlResolved = true;
             }
 
             // 查询数据库
@@ -307,7 +309,7 @@ class MultipleModelBatchFinder
 
         // 批量写入缓存
         if (! empty($cacheItems)) {
-            $cache->setMultiple($cacheItems, $ttl ?? 3600);
+            $cache->setMultiple($cacheItems, $ttl);
         }
     }
 
