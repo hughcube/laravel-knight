@@ -93,4 +93,19 @@ class VerifyDevopsTokenTest extends TestCase
             return new Response('should-not-pass');
         });
     }
+
+    public function testTokenModeRejectsArrayQueryParamWithoutWarning()
+    {
+        putenv('KNIGHT_DEVOPS_TOKEN=secret-token');
+
+        $middleware = new VerifyDevopsToken();
+        $request = Request::create('/devops/status', 'GET', ['X-Devops-Token' => ['secret-token']]);
+
+        $this->expectException(AccessDeniedHttpException::class);
+        $this->expectExceptionMessage('Invalid DevOps token');
+
+        $middleware->handle($request, function ($req) {
+            return new Response('should-not-pass');
+        });
+    }
 }

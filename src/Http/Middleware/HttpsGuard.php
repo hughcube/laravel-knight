@@ -13,6 +13,7 @@ use HughCube\PUrl\Url as PUrl;
 use Illuminate\Contracts\Container\Container;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
+use Throwable;
 
 class HttpsGuard
 {
@@ -29,11 +30,6 @@ class HttpsGuard
     protected $app;
 
     /**
-     * @var callable[]
-     */
-    protected $disableCallable = [];
-
-    /**
      * Create a new middleware instance.
      *
      * @param  Container  $app
@@ -47,24 +43,27 @@ class HttpsGuard
     /**
      * @param  Request  $request
      * @param  callable  $next
-     * @param  int  $status
+     * @param  int|string  $status
      * @param  string|null  $hsts
      * @return Response
      */
     public function handle(
         Request $request,
         callable $next,
-        int $status = 301,
+        $status = 301,
         ?string $hsts = 'max-age=31536000'
     ): Response {
+        $redirectStatus = $this->normalizeRedirectStatus($status);
+
         if (! $request->isSecure()
             && $this->isHostRequest($request)
             && $this->isSecureApplicationUrl()
             && ! $this->isExcept($request)
         ) {
-            $url = PUrl::instance($request->getUri())->withScheme('https');
-
-            return redirect()->to($url->toString(), $status);
+            $redirectUrl = $this->buildHttpsRedirectUrl($request);
+            if (null !== $redirectUrl) {
+                return redirect()->to($redirectUrl, $redirectStatus);
+            }
         }
 
         /** @var Response $response */
@@ -73,11 +72,64 @@ class HttpsGuard
         /**
          * @see https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Strict-Transport-Security
          */
-        if (! empty($hsts) && $request->isSecure()) {
-            $response->headers->set('Strict-Transport-Security', $hsts);
+        $normalizedHsts = $this->normalizeHstsHeader($hsts);
+        if (null !== $normalizedHsts && $request->isSecure()) {
+            $response->headers->set('Strict-Transport-Security', $normalizedHsts);
         }
 
         return $response;
+    }
+
+    /**
+     * @param  int|string  $status
+     * @return int
+     */
+    protected function normalizeRedirectStatus($status): int
+    {
+        if (is_int($status) || (is_string($status) && ctype_digit(trim($status)))) {
+            $code = (int) $status;
+            if (in_array($code, [301, 302, 303, 307, 308], true)) {
+                return $code;
+            }
+        }
+
+        return 301;
+    }
+
+    /**
+     * @param  string|null  $hsts
+     * @return string|null
+     */
+    protected function normalizeHstsHeader(?string $hsts): ?string
+    {
+        if (null === $hsts) {
+            return null;
+        }
+
+        $trimmed = trim($hsts);
+        if ('' === $trimmed || in_array(strtolower($trimmed), ['false', 'null', '0', 'off', 'none'], true)) {
+            return null;
+        }
+
+        return $trimmed;
+    }
+
+    /**
+     * @param  Request  $request
+     * @return string|null
+     */
+    protected function buildHttpsRedirectUrl(Request $request): ?string
+    {
+        try {
+            $url = PUrl::instance($request->getUri())->withScheme('https');
+            if (80 === $url->getPort()) {
+                $url = $url->withPort(null);
+            }
+
+            return $url->toString();
+        } catch (Throwable $e) {
+            return null;
+        }
     }
 
     /**
@@ -112,7 +164,11 @@ class HttpsGuard
 
     protected function isHostRequest(Request $request): bool
     {
-        $host = $request->getHost();
+        try {
+            $host = $request->getHost();
+        } catch (Throwable $e) {
+            return false;
+        }
 
         return ! empty($host) && false === filter_var($host, FILTER_VALIDATE_IP);
     }

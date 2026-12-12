@@ -104,4 +104,44 @@ class ETagMiddlewareTest extends TestCase
 
         $this->assertNull($response->headers->get('ETag'));
     }
+
+    public function testSupportsWeakETagMultiListWildcardAndPreservesExistingETag()
+    {
+        $middleware = new ETagMiddleware();
+        $etag = '"'.md5('hello world').'"';
+
+        // Weak ETag match (e.g. Nginx gzip)
+        $weakReq = Request::create('/test', 'GET');
+        $weakReq->headers->set('If-None-Match', 'W/'.$etag);
+        $weakResp = $middleware->handle($weakReq, function () {
+            return new Response('hello world', 200, ['Content-Type' => 'text/plain', 'Content-Length' => '11']);
+        });
+        $this->assertSame(304, $weakResp->getStatusCode());
+        $this->assertSame('', $weakResp->getContent());
+        $this->assertNull($weakResp->headers->get('Content-Length'));
+        $this->assertNull($weakResp->headers->get('Content-Type'));
+
+        // Multi-ETag list match
+        $listReq = Request::create('/test', 'GET');
+        $listReq->headers->set('If-None-Match', '"other", W/'.$etag.', "another"');
+        $listResp = $middleware->handle($listReq, function () {
+            return new Response('hello world', 200);
+        });
+        $this->assertSame(304, $listResp->getStatusCode());
+
+        // Wildcard *
+        $wildReq = Request::create('/test', 'GET');
+        $wildReq->headers->set('If-None-Match', '*');
+        $wildResp = $middleware->handle($wildReq, function () {
+            return new Response('hello world', 200);
+        });
+        $this->assertSame(304, $wildResp->getStatusCode());
+
+        // Existing downstream ETag is preserved
+        $customReq = Request::create('/test', 'GET');
+        $customResp = $middleware->handle($customReq, function () {
+            return new Response('hello world', 200, ['ETag' => '"custom-v1"']);
+        });
+        $this->assertSame('"custom-v1"', $customResp->headers->get('ETag'));
+    }
 }

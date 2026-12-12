@@ -25,6 +25,16 @@ use Symfony\Component\HttpFoundation\HeaderBag;
 class RequestMixin
 {
     /**
+     * 获取客户端请求头前缀（普通 Illuminate\Http\Request 缺省为空串，子类可覆写）.
+     */
+    public function getClientHeaderPrefix(): Closure
+    {
+        return function (): string {
+            return '';
+        };
+    }
+
+    /**
      * 获取客户端版本.
      */
     public function getClientVersion(): Closure
@@ -63,9 +73,9 @@ class RequestMixin
     public function getClientHeaders(): Closure
     {
         return function (): HeaderBag {
-            /** @phpstan-ignore-next-line */
-            $headers = array_filter($this->headers->all() ?: [], function ($name) {
-                return Str::startsWith(strtolower($name), strtolower($this->getClientHeaderPrefix()));
+            $prefix = strtolower((string) $this->getClientHeaderPrefix());
+            $headers = array_filter($this->headers->all() ?: [], function ($name) use ($prefix) {
+                return Str::startsWith(strtolower((string) $name), $prefix);
             }, ARRAY_FILTER_USE_KEY);
 
             return new HeaderBag($headers);

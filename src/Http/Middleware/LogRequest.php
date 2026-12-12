@@ -322,22 +322,26 @@ class LogRequest
 
         $contentEncoding = strtolower(trim((string) $response->headers->get('Content-Encoding', '')));
         if ('' !== $contentEncoding && 'identity' !== $contentEncoding) {
-            $raw = $this->safeGetResponseContent($response);
+            $size = null !== $contentLength
+                ? $contentLength
+                : (null !== ($raw = $this->safeGetResponseContent($response)) ? strlen($raw) : null);
 
             return [
                 'body' => sprintf('[encoded response omitted: %s]', $contentEncoding),
-                'body_size' => null !== $raw ? strlen($raw) : $contentLength,
+                'body_size' => $size,
                 'body_truncated' => false,
             ];
         }
 
         $contentType = $this->normalizeContentType($response->headers->get('Content-Type'));
         if ('' !== $contentType && ! $this->isTextContentType($contentType)) {
-            $raw = $this->safeGetResponseContent($response);
+            $size = null !== $contentLength
+                ? $contentLength
+                : (null !== ($raw = $this->safeGetResponseContent($response)) ? strlen($raw) : null);
 
             return [
                 'body' => sprintf('[binary response omitted: %s]', $contentType),
-                'body_size' => null !== $raw ? strlen($raw) : $contentLength,
+                'body_size' => $size,
                 'body_truncated' => false,
             ];
         }

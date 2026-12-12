@@ -10,9 +10,8 @@ use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 class VerifyDevopsToken
 {
     /**
-     * @param Request $request
-     * @param Closure $next
-     *
+     * @param  Request  $request
+     * @param  Closure  $next
      * @return Response
      *
      * @throws AccessDeniedHttpException
@@ -30,11 +29,13 @@ class VerifyDevopsToken
     public static function getExpectedToken(): ?string
     {
         $token = getenv('KNIGHT_DEVOPS_TOKEN');
-        if (false !== $token && '' !== trim(strval($token))) {
-            return trim(strval($token)) ?: null;
+        if (false === $token) {
+            return null;
         }
 
-        return null;
+        $trimmed = trim(strval($token));
+
+        return '' !== $trimmed ? $trimmed : null;
     }
 
     /**
@@ -45,13 +46,13 @@ class VerifyDevopsToken
         $expectedToken = static::getExpectedToken();
 
         // 运行期未注入 Token 时绝对拒绝，防止裸奔
-        if (empty($expectedToken)) {
+        if (null === $expectedToken || '' === $expectedToken) {
             throw new AccessDeniedHttpException('Forbidden: DevOps token is not configured in environment.');
         }
 
         $givenToken = $this->parseToken($request);
 
-        if (empty($givenToken) || ! hash_equals(strval($expectedToken), strval($givenToken))) {
+        if (null === $givenToken || '' === $givenToken || ! hash_equals($expectedToken, $givenToken)) {
             throw new AccessDeniedHttpException('Forbidden: Invalid DevOps token.');
         }
     }
@@ -62,13 +63,13 @@ class VerifyDevopsToken
     protected function parseToken(Request $request): ?string
     {
         $queryToken = $request->query('X-Devops-Token');
-        if (! empty($queryToken)) {
-            return strval($queryToken);
+        if (is_string($queryToken) && '' !== $queryToken) {
+            return $queryToken;
         }
 
         $headerToken = $request->header('X-Devops-Token');
-        if (! empty($headerToken)) {
-            return strval($headerToken);
+        if (is_string($headerToken) && '' !== $headerToken) {
+            return $headerToken;
         }
 
         return null;

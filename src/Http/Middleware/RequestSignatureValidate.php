@@ -33,7 +33,7 @@ class RequestSignatureValidate
      */
     public function handle(Request $request, Closure $next): Response
     {
-        if ($this->isDisabled() || $this->validate($request) || $this->isOptional($request)) {
+        if ($this->isDisabled() || $this->isOptional($request) || $this->validate($request)) {
             return $next($request);
         }
 
@@ -43,6 +43,22 @@ class RequestSignatureValidate
     protected function isDisabled(): bool
     {
         return true === config('signature.disabled');
+    }
+
+    /**
+     * Whether signature calculation is allowed when no user access secret is available.
+     */
+    protected function allowEmptySecret(): bool
+    {
+        return false;
+    }
+
+    /**
+     * Maximum allowed clock skew in seconds for request Date header (0 disables timestamp window check).
+     */
+    protected function getMaxClockSkewSeconds(): int
+    {
+        return intval(config('signature.max_skew_seconds', 0));
     }
 
     /**
@@ -57,6 +73,37 @@ class RequestSignatureValidate
     }
 
     /**
+     * Validate request date clock skew when max clock skew is configured.
+     */
+    protected function validateTimestamp(Request $request): bool
+    {
+        $maxSkew = $this->getMaxClockSkewSeconds();
+        if ($maxSkew <= 0) {
+            return true;
+        }
+
+        $date = $this->parseRequestDate($request);
+        if (! is_string($date) || '' === trim($date)) {
+            return false;
+        }
+
+        $timestamp = strtotime($date);
+        if (false === $timestamp) {
+            return false;
+        }
+
+        return abs(time() - $timestamp) <= $maxSkew;
+    }
+
+    /**
+     * Hook for subclasses to enforce replay protection on nonce values.
+     */
+    protected function validateNonce(Request $request, string $nonce): bool
+    {
+        return true;
+    }
+
+    /**
      * @param  Request|KIdeRequest  $request
      * @return bool
      *
@@ -66,17 +113,26 @@ class RequestSignatureValidate
     {
         /** @phpstan-ignore-next-line */
         $signature = $request->getClientSignature();
-        if (null == $signature) {
+        if (! is_string($signature) || '' === $signature) {
             return false;
         }
 
         /** @phpstan-ignore-next-line */
         $nonce = $request->getClientNonce();
-        if (empty($nonce) || 10 > strlen($nonce)) {
+        if (! is_string($nonce) || 10 > strlen($nonce)) {
             return false;
         }
 
-        return $this->makeSignature($request) === $signature;
+        if (! $this->validateTimestamp($request) || ! $this->validateNonce($request, $nonce)) {
+            return false;
+        }
+
+        $expected = $this->makeSignature($request);
+        if (! is_string($expected) || '' === $expected) {
+            return false;
+        }
+
+        return hash_equals($expected, $signature);
     }
 
     /**
@@ -88,6 +144,13 @@ class RequestSignatureValidate
     {
         /** @var null|GetUserLoginAccessSecret $user */
         $user = $request->user();
+        $secret = $user instanceof GetUserLoginAccessSecret ? (string) $user->getUserLoginAccessSecret() : '';
+
+        if ('' === $secret && ! $this->allowEmptySecret()) {
+            return null;
+        }
+
+        $prefix = (string) $request->getClientHeaderPrefix();
 
         $string = sprintf(
             "%s\n%s\n%s\n%s\n%s\n%s\n%s",
@@ -103,7 +166,7 @@ class RequestSignatureValidate
             Collection::make($request->getClientHeaders()->all())
                 ->forget([
                     /** 签名字符串 */
-                    strtolower(sprintf('%sSignature', $request->getClientHeaderPrefix())),
+                    strtolower(sprintf('%sSignature', $prefix)),
                 ])
                 ->sortKeys()
                 ->map(function ($value, $key) {
@@ -113,7 +176,7 @@ class RequestSignatureValidate
             /** HTTP CONTENT */
             $request->getContent(),
             /** USER ACCESS SECRET */
-            $user instanceof GetUserLoginAccessSecret ? $user->getUserLoginAccessSecret() : ''
+            $secret
         );
 
         return md5($string);
@@ -123,7 +186,7 @@ class RequestSignatureValidate
     {
         $optional = Collection::make($this->getOptional())
             ->map(function ($optional) {
-                if (is_string($optional)) {
+                if (is_string($optional) && '/' !== $optional) {
                     return ltrim($optional, '/');
                 }
 

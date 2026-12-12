@@ -114,4 +114,42 @@ class VerifyScheduleTokenTest extends TestCase
 
         $this->assertSame('schedule-passed', $response->getContent());
     }
+
+    public function testFcEnvironmentRejectsEmptyHeaderAndMultiHeaderBypass()
+    {
+        putenv('KNIGHT_IS_FC=true');
+        $middleware = new VerifyScheduleToken();
+
+        // Empty header value
+        $emptyReq = Request::create('/devops/schedule', 'POST');
+        $emptyReq->headers->set('x-fc-control-path', '');
+        try {
+            $middleware->handle($emptyReq, function () {
+                return new Response('should-not-pass');
+            });
+            $this->fail('Expected empty x-fc-control-path to be rejected');
+        } catch (AccessDeniedHttpException $e) {
+            $this->assertStringContainsString('Unauthorized FC invocation', $e->getMessage());
+        }
+
+        // Multiple headers where a later value is /http-invoke
+        $multiReq = Request::create('/devops/schedule', 'POST');
+        $multiReq->headers->set('x-fc-control-path', ['/invoke', '/http-invoke']);
+        try {
+            $middleware->handle($multiReq, function () {
+                return new Response('should-not-pass');
+            });
+            $this->fail('Expected multi-header containing /http-invoke to be rejected');
+        } catch (AccessDeniedHttpException $e) {
+            $this->assertStringContainsString('Unauthorized FC invocation', $e->getMessage());
+        }
+
+        // Case/subpath variant of /http-invoke
+        $subReq = Request::create('/devops/schedule', 'POST');
+        $subReq->headers->set('x-fc-control-path', '/HTTP-INVOKE/trigger');
+        $this->expectException(AccessDeniedHttpException::class);
+        $middleware->handle($subReq, function () {
+            return new Response('should-not-pass');
+        });
+    }
 }

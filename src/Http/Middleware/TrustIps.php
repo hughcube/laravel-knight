@@ -12,7 +12,6 @@ namespace HughCube\Laravel\Knight\Http\Middleware;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Contracts\Container\Container;
 use Illuminate\Http\Request;
-use Illuminate\Support\Arr;
 use Symfony\Component\HttpFoundation\IpUtils;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -26,7 +25,7 @@ class TrustIps
     protected $app;
 
     /**
-     * @var array
+     * @var array<int, string>
      */
     protected $trustIps = [];
 
@@ -44,39 +43,64 @@ class TrustIps
     /**
      * @param  Request  $request
      * @param  callable  $next
-     * @param  null|string|array  $trustIps
+     * @param  mixed  ...$trustIps
      * @return Response
      *
      * @throws AuthorizationException
      */
-    public function handle(Request $request, callable $next, $trustIps = null): Response
+    public function handle(Request $request, callable $next, ...$trustIps): Response
     {
-        if (! $this->isTrustIp($request->ip(), $trustIps ?? $this->trustIps)) {
+        $resolvedTrustIps = empty($trustIps) ? $this->trustIps : $trustIps;
+
+        if (! $this->isTrustIp($request->ip(), $resolvedTrustIps)) {
             throw new AuthorizationException('An untrusted IP address!');
         }
 
         return $next($request);
     }
 
-    protected function isTrustIp(string $requestIp, ?string $ips = null): bool
+    /**
+     * @param  string|null  $requestIp
+     * @param  string|array<int, string>|null  $ips
+     * @return bool
+     */
+    protected function isTrustIp(?string $requestIp, $ips = null): bool
     {
         if (empty($ips) || '*' === $ips || '**' === $ips) {
             return true;
         }
 
-        if (empty($requestIp)) {
+        if (null === $requestIp || '' === $requestIp) {
             return true;
         }
 
-        $ips = array_values(array_unique(array_filter(Arr::wrap(explode(',', $ips)))));
-        if (empty($ips)) {
+        $items = is_array($ips) ? $ips : [$ips];
+        $resolved = [];
+
+        foreach ($items as $item) {
+            if (! is_string($item)) {
+                continue;
+            }
+
+            foreach (explode(',', $item) as $part) {
+                $part = trim($part);
+                if ('' === $part) {
+                    continue;
+                }
+
+                if ('*' === $part || '**' === $part) {
+                    return true;
+                }
+
+                $resolved[] = $part;
+            }
+        }
+
+        $resolved = array_values(array_unique($resolved));
+        if (empty($resolved)) {
             return true;
         }
 
-        if (IpUtils::checkIp($requestIp, $ips)) {
-            return true;
-        }
-
-        return false;
+        return IpUtils::checkIp($requestIp, $resolved);
     }
 }

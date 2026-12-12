@@ -89,4 +89,16 @@ class AuthenticateTest extends TestCase
 
         $this->assertSame('ok', $response->getContent());
     }
+
+    public function testOptionalRootPathSkipsAuthenticationException()
+    {
+        $middleware = $this->makeMiddleware(['/']);
+        $request = Request::create('/', 'GET');
+
+        $response = $middleware->handle($request, function () {
+            return new Response('root-ok');
+        });
+
+        $this->assertSame('root-ok', $response->getContent());
+    }
 }

@@ -131,6 +131,24 @@ class AbilityMiddlewareTest extends TestCase
         }, 'edit', 'delete');
     }
 
+    public function testSkipsSafelyWhenUserModelHasNoCurrentAccessTokenMethod()
+    {
+        $request = Request::create('/abilities', 'GET');
+        $request->setUserResolver(function () {
+            return new \stdClass();
+        });
+
+        $r1 = (new CheckAbilities())->handle($request, function () {
+            return new Response('ok-all');
+        }, 'edit');
+        $r2 = (new CheckForAnyAbility())->handle($request, function () {
+            return new Response('ok-any');
+        }, 'edit');
+
+        $this->assertSame('ok-all', $r1->getContent());
+        $this->assertSame('ok-any', $r2->getContent());
+    }
+
     private function makeRequestWithAbilities(array $allowed): Request
     {
         $request = Request::create('/abilities', 'GET');

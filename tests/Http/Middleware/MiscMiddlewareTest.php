@@ -296,4 +296,97 @@ class MiscMiddlewareTest extends TestCase
         $this->assertSame('*', $this->getProperty($middleware, 'proxies'));
         $this->assertIsInt($this->getProperty($middleware, 'headers'));
     }
+
+    public function testTrustIpsHandlesDefaultEmptyArrayVariadicParamsSpacesAndNullIp()
+    {
+        $middleware = new TrustIps($this->app);
+
+        // No route parameters -> falls back to $this->trustIps = [] without TypeError
+        $respDefault = $middleware->handle(Request::create('/', 'GET', [], [], [], ['REMOTE_ADDR' => '8.8.8.8']), function () {
+            return new Response('ok-default');
+        });
+        $this->assertSame('ok-default', $respDefault->getContent());
+
+        // Variadic parameters (how Laravel splits comma-separated middleware args)
+        $respVariadic = $middleware->handle(Request::create('/', 'GET', [], [], [], ['REMOTE_ADDR' => '10.1.2.3']), function () {
+            return new Response('ok-variadic');
+        }, '127.0.0.1', '10.0.0.0/8');
+        $this->assertSame('ok-variadic', $respVariadic->getContent());
+
+        // Whitespace after comma
+        $respSpaces = $middleware->handle(Request::create('/', 'GET', [], [], [], ['REMOTE_ADDR' => '10.1.2.3']), function () {
+            return new Response('ok-spaces');
+        }, '127.0.0.1, 10.0.0.0/8');
+        $this->assertSame('ok-spaces', $respSpaces->getContent());
+
+        // Null IP does not throw TypeError
+        $nullIpReq = Request::create('/', 'GET');
+        $nullIpReq->server->remove('REMOTE_ADDR');
+        $respNullIp = $middleware->handle($nullIpReq, function () {
+            return new Response('ok-null');
+        }, '127.0.0.1');
+        $this->assertSame('ok-null', $respNullIp->getContent());
+    }
+
+    public function testRequestSignatureValidateRejectsEmptySecretAndExpiredTimestamp()
+    {
+        $middleware = new RequestSignatureValidate();
+
+        // Request without authenticated user (empty secret) must be rejected
+        $noUserReq = $this->makeSignedRequest(
+            '/signed',
+            'POST',
+            [
+                'Date' => gmdate('D, d M Y H:i:s').' GMT',
+                'Content-Type' => 'application/json',
+                'Nonce' => '1234567890',
+                'Signature' => md5('forged'),
+            ],
+            '{"a":1}'
+        );
+        $this->assertNull($this->callMethod($middleware, 'makeSignature', [$noUserReq]));
+
+        // Timestamp skew check when configured
+        config(['signature.max_skew_seconds' => 300]);
+        $expiredReq = $this->makeSignedRequest(
+            '/signed',
+            'POST',
+            [
+                'Date' => 'Mon, 02 Jan 2006 15:04:05 GMT',
+                'Content-Type' => 'application/json',
+                'Nonce' => '1234567890',
+            ],
+            '{"a":1}'
+        );
+        $expiredReq->setUserResolver(function () {
+            return new class() implements GetUserLoginAccessSecret
+            {
+                public function getUserLoginAccessSecret(): ?string
+                {
+                    return 'secret';
+                }
+            };
+        });
+        $expiredReq->headers->set('Signature', $this->callMethod($middleware, 'makeSignature', [$expiredReq]));
+
+        $this->expectException(\HughCube\Laravel\Knight\Exceptions\ValidateSignatureException::class);
+        $middleware->handle($expiredReq, function () {
+            return new Response('ok');
+        });
+    }
+
+    public function testTrustHostsRespectsLaravelAtConfigurationWhenSupported()
+    {
+        if (! method_exists(TrustHosts::class, 'at') || ! method_exists(TrustHosts::class, 'flushState')) {
+            $this->markTestSkipped('Laravel TrustHosts::at() is not available in this framework version.');
+        }
+
+        try {
+            TrustHosts::at(['^custom\.example\.com$'], false);
+            $middleware = new TrustHosts($this->app);
+            $this->assertSame(['^custom\.example\.com$'], $middleware->hosts());
+        } finally {
+            TrustHosts::flushState();
+        }
+    }
 }

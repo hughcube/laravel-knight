@@ -18,10 +18,11 @@ class OnlyLocalGuard
 {
     protected function allowIps(): array
     {
-        $ips = ['127.0.0.1'];
+        $ips = ['127.0.0.1', '::1'];
 
         if (app()->environment('local')) {
             $ips[] = '0.0.0.0/0';
+            $ips[] = '::/0';
         }
 
         return $ips;
@@ -29,7 +30,9 @@ class OnlyLocalGuard
 
     public function handle(Request $request, Closure $next)
     {
-        if (! IpUtils::checkIp($request->getClientIp(), $this->allowIps())) {
+        $clientIp = $request->getClientIp();
+
+        if (! is_string($clientIp) || '' === $clientIp || ! IpUtils::checkIp($clientIp, $this->allowIps())) {
             throw new AccessDeniedHttpException('Only allow local access!');
         }
 

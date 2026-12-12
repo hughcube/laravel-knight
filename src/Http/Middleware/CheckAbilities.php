@@ -15,7 +15,8 @@ class CheckAbilities extends \Laravel\Sanctum\Http\Middleware\CheckAbilities
 {
     public function handle($request, $next, ...$abilities): Response
     {
-        if (! $request->user() || ! $request->user()->currentAccessToken()) {
+        $user = $request->user();
+        if (! is_object($user) || ! method_exists($user, 'currentAccessToken') || ! $user->currentAccessToken()) {
             return $next($request);
         }
 
