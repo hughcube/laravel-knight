@@ -93,8 +93,24 @@ jobs:
         run: |
           set -euxo pipefail
           PG_MAJOR="$(psql -V | awk '{print $3}' | cut -d. -f1)"
+          if dpkg-query -W -f='${Version}' "postgresql-${PG_MAJOR}" 2>/dev/null | grep -qi pgdg; then
+            . /etc/os-release
+            sudo install -d /usr/share/keyrings
+            curl -fsSL --retry 3 https://www.postgresql.org/media/keys/ACCC4CF8.asc \
+              | sudo gpg --dearmor --yes -o /usr/share/keyrings/postgresql-pgdg.gpg
+            echo "deb [signed-by=/usr/share/keyrings/postgresql-pgdg.gpg] https://apt.postgresql.org/pub/repos/apt ${VERSION_CODENAME}-pgdg main" \
+              | sudo tee /etc/apt/sources.list.d/pgdg.list >/dev/null
+          fi
+
           sudo apt-get update
-          sudo apt-get install -y "postgresql-${PG_MAJOR}-wal2json" redis-server
+          sudo apt-get install -y "postgresql-${PG_MAJOR}-wal2json"
+
+          if ! command -v redis-server >/dev/null 2>&1; then
+            sudo apt-get install -y redis-server || {
+              REDIS_VER="$(apt-cache policy redis-server | awk '/Candidate:/ {print $2}')"
+              sudo apt-get install -y --allow-downgrades "redis-server=${REDIS_VER}" "redis-tools=${REDIS_VER}"
+            }
+          fi
 
           sudo systemctl start postgresql.service
           sudo -u postgres psql -v ON_ERROR_STOP=1 <<'SQL'
