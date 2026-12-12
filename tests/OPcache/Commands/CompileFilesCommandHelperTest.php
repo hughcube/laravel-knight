@@ -623,6 +623,139 @@ class CompileFilesCommandHelperTest extends TestCase
         $this->assertSame(12.5, $this->callMethod($commandFloat, 'getProcessTimeout'));
     }
 
+    public function testGetPreloadedFilesExtractsPreloadAndClasses()
+    {
+        $this->withTempBasePath(function ($basePath) {
+            $preloadFile = $basePath.DIRECTORY_SEPARATOR.'preload.php';
+            $createPreloadFile = $basePath.DIRECTORY_SEPARATOR.'create_preload.php';
+            $requiredFile = $basePath.DIRECTORY_SEPARATOR.'required.php';
+            $classFile = $basePath.DIRECTORY_SEPARATOR.'PreloadedClass.php';
+
+            file_put_contents($requiredFile, '<?php echo "req";');
+            file_put_contents($classFile, '<?php class KnightTestPreloadedClass {}');
+            file_put_contents($createPreloadFile, '<?php echo "create";');
+
+            $composerDir = $basePath.DIRECTORY_SEPARATOR.'vendor'.DIRECTORY_SEPARATOR.'composer';
+            mkdir($composerDir, 0777, true);
+            file_put_contents(
+                $composerDir.DIRECTORY_SEPARATOR.'autoload_classmap.php',
+                '<?php return '.var_export(['KnightTestPreloadedClass' => $classFile], true).';'
+            );
+
+            $preloadContent = "<?php\n";
+            $preloadContent .= "require_once '".addslashes($requiredFile)."';\n";
+            $preloadContent .= "class_exists('KnightTestPreloadedClass', true);\n";
+            file_put_contents($preloadFile, $preloadContent);
+
+            $command = $this->makeCommand(['without-preload' => 1]);
+            $preloaded = $this->callMethod($command, 'getPreloadedFiles');
+
+            $this->assertContains(realpath($preloadFile), $preloaded);
+            $this->assertContains(realpath($createPreloadFile), $preloaded);
+            $this->assertContains(realpath($requiredFile), $preloaded);
+            $this->assertContains(realpath($classFile), $preloaded);
+        });
+    }
+
+    public function testHandleFiltersPreloadFilesWhenWithoutPreloadSet()
+    {
+        $this->withTempBasePath(function ($basePath) {
+            $preloadFile = $basePath.DIRECTORY_SEPARATOR.'preload.php';
+            $preloadedClassFile = $basePath.DIRECTORY_SEPARATOR.'Preloaded.php';
+            $otherFile = $basePath.DIRECTORY_SEPARATOR.'Other.php';
+
+            file_put_contents($preloadedClassFile, '<?php class KnightTestPreloadA {}');
+            file_put_contents($otherFile, '<?php class KnightTestOtherB {}');
+
+            $composerDir = $basePath.DIRECTORY_SEPARATOR.'vendor'.DIRECTORY_SEPARATOR.'composer';
+            mkdir($composerDir, 0777, true);
+            file_put_contents(
+                $composerDir.DIRECTORY_SEPARATOR.'autoload_classmap.php',
+                '<?php return '.var_export(['KnightTestPreloadA' => $preloadedClassFile], true).';'
+            );
+
+            file_put_contents($preloadFile, "<?php class_exists('KnightTestPreloadA', true);");
+
+            $command = new class([$preloadFile, $preloadedClassFile, $otherFile], ['without-preload' => 1]) extends CompileFilesCommand
+            {
+                public array $messages = [];
+                private array $files;
+                private array $options;
+
+                public function __construct(array $files, array $options)
+                {
+                    parent::__construct();
+                    $this->files = $files;
+                    $this->options = $options;
+                }
+
+                public function option($key = null)
+                {
+                    return $this->options[$key] ?? null;
+                }
+
+                protected function compileProcessCode($file): string
+                {
+                    return sprintf(
+                        '$dataFile=%s;$classmap=json_decode(file_get_contents($dataFile), true);file_put_contents($dataFile, json_encode([]));',
+                        var_export($file, true)
+                    );
+                }
+
+                protected function getAppFiles(): array
+                {
+                    return $this->files;
+                }
+
+                protected function getComposerFiles(): array
+                {
+                    return [];
+                }
+
+                protected function getProdFiles(): array
+                {
+                    return [];
+                }
+
+                protected function getVendorBinFiles(): array
+                {
+                    return [];
+                }
+
+                protected function getOctaneFiles(): array
+                {
+                    return [];
+                }
+
+                public function info($string, $verbosity = null)
+                {
+                    $this->messages[] = $string;
+                }
+
+                public function warn($string, $verbosity = null)
+                {
+                    $this->messages[] = $string;
+                }
+            };
+
+            $storageDir = storage_path();
+            if (! is_dir($storageDir)) {
+                mkdir($storageDir, 0777, true);
+            }
+
+            $command->setLaravel($this->app);
+            $command->setOutput(new OutputStyle(new ArrayInput([]), new BufferedOutput()));
+            $command->handle(new Schedule($this->app));
+
+            $this->assertTrue(collect($command->messages)->contains(function ($message) {
+                return is_string($message) && str_contains($message, 'Preloaded files excluded');
+            }));
+            $this->assertTrue(collect($command->messages)->contains(function ($message) {
+                return is_string($message) && str_contains($message, 'Total unique files to compile: 1');
+            }));
+        });
+    }
+
     private function makeCommand(array $options = []): CompileFilesCommand
     {
         return new class($options) extends CompileFilesCommand
