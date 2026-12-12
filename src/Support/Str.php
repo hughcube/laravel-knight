@@ -418,6 +418,10 @@ class Str extends \Illuminate\Support\Str
      */
     public static function isPrivateIp($string): bool
     {
+        if (! is_string($string) || '' === $string) {
+            return false;
+        }
+
         return false === filter_var($string, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE)
             && false !== filter_var($string, FILTER_VALIDATE_IP, FILTER_FLAG_NO_RES_RANGE);
     }
@@ -427,7 +431,11 @@ class Str extends \Illuminate\Support\Str
      */
     public static function isPublicIp($string): bool
     {
-        return ! static::isPrivateIp($string);
+        if (! is_string($string) || '' === $string) {
+            return false;
+        }
+
+        return false !== filter_var($string, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE);
     }
 
     /**

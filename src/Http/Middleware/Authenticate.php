@@ -42,7 +42,7 @@ class Authenticate extends Middleware
     {
         $optional = Collection::make($this->getOptional())
             ->map(function ($optional) {
-                if (is_string($optional)) {
+                if (is_string($optional) && '/' !== $optional) {
                     return ltrim($optional, '/');
                 }
 

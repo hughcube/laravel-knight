@@ -20,6 +20,10 @@ class TrustHosts extends Middleware
      */
     public function hosts(): array
     {
+        if (property_exists(Middleware::class, 'alwaysTrust') && null !== static::$alwaysTrust) {
+            return parent::hosts();
+        }
+
         return [
             $this->allSubdomainsOfApplicationUrl(),
         ];

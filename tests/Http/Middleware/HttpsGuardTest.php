@@ -96,6 +96,40 @@ class HttpsGuardTest extends TestCase
         $this->assertSame($response->getStatusCode(), $statusCode);
     }
 
+    public function testStringStatusHstsFalseAndInvalidHostHandledSafely()
+    {
+        HttpsGuard::resetCustomExcepts();
+        $this->app['config']->set('app.url', 'https://example.com');
+        $guard = $this->makeGuard();
+
+        // String redirect status '308' from Laravel route parameters
+        $httpReq = static::createRequest(['HTTPS' => 'off', 'HTTP_HOST' => 'example.com'], '/submit', 'POST');
+        $redirect = $guard->handle($httpReq, function () {
+            return new Response('ok');
+        }, '308', 'false');
+        $this->assertSame(308, $redirect->getStatusCode());
+
+        // Invalid non-numeric status falls back to 301 without TypeError
+        $redirectFallback = $guard->handle($httpReq, function () {
+            return new Response('ok');
+        }, 'invalid');
+        $this->assertSame(301, $redirectFallback->getStatusCode());
+
+        // String 'false' disables HSTS header on HTTPS response
+        $httpsReq = static::createRequest(['HTTPS' => 'on', 'HTTP_HOST' => 'example.com'], '/secure', 'GET');
+        $secureResp = $guard->handle($httpsReq, function () {
+            return new Response('ok');
+        }, '301', 'false');
+        $this->assertNull($secureResp->headers->get('Strict-Transport-Security'));
+
+        // Malformed Host header does not crash with SuspiciousOperationException
+        $badHostReq = Request::create('/test', 'GET', [], [], [], ['HTTPS' => 'off', 'HTTP_HOST' => 'bad/host:invalid']);
+        $badHostResp = $guard->handle($badHostReq, function () {
+            return new Response('passed');
+        });
+        $this->assertSame('passed', $badHostResp->getContent());
+    }
+
     protected function makeGuard(): HttpsGuard
     {
         return $this->app->make(HttpsGuard::class);

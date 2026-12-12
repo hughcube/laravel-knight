@@ -460,7 +460,14 @@ class StrTest extends TestCase
         $this->assertFalse(Str::isIp4('2001:db8::1'));
 
         $this->assertTrue(Str::isPrivateIp('192.168.1.1'));
+        $this->assertFalse(Str::isPrivateIp(null));
+        $this->assertFalse(Str::isPrivateIp('not-an-ip'));
         $this->assertFalse(Str::isPublicIp('192.168.1.1'));
+        $this->assertFalse(Str::isPublicIp('127.0.0.1'));
+        $this->assertFalse(Str::isPublicIp('::1'));
+        $this->assertFalse(Str::isPublicIp(null));
+        $this->assertFalse(Str::isPublicIp(''));
+        $this->assertFalse(Str::isPublicIp('not-an-ip'));
         $this->assertTrue(Str::isPublicIp('8.8.8.8'));
 
         $this->assertTrue(Str::isPort('80'));

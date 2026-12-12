@@ -19,12 +19,16 @@ class CheckAuthUserInstanceOf
      */
     public function handle($request, $next, ...$expects): Response
     {
-        if (! $request->user()) {
+        $user = $request->user();
+        if (! $user) {
             return $next($request);
         }
 
         foreach ($expects as $expect) {
-            if (class_exists($expect) && $request->user() instanceof $expect) {
+            if (is_string($expect)
+                && (class_exists($expect) || interface_exists($expect))
+                && $user instanceof $expect
+            ) {
                 return $next($request);
             }
         }

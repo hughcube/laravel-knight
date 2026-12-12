@@ -12,14 +12,21 @@ namespace HughCube\Laravel\Knight\Http\Middleware;
 use Closure;
 use HughCube\Laravel\Knight\Support\Str;
 use Illuminate\Http\Request;
+use Symfony\Component\HttpFoundation\IpUtils;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 
 class OnlyPublicIpGuard
 {
     public function handle(Request $request, Closure $next)
     {
-        if (! Str::isPublicIp($request->getClientIp())) {
-            throw new AccessDeniedHttpException('Only allow specified intranet ip access!');
+        $ip = $request->getClientIp();
+
+        if (! is_string($ip)
+            || '' === $ip
+            || ! Str::isPublicIp($ip)
+            || IpUtils::checkIp($ip, ['100.64.0.0/10'])
+        ) {
+            throw new AccessDeniedHttpException('Only allow public ip access!');
         }
 
         return $next($request);

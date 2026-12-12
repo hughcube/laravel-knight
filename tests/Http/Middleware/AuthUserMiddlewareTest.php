@@ -57,6 +57,21 @@ class AuthUserMiddlewareTest extends TestCase
         }, \ArrayObject::class);
     }
 
+    public function testCheckAuthUserInstanceOfAllowsExpectedInterface()
+    {
+        $request = Request::create('/auth', 'GET');
+        $request->setUserResolver(function () {
+            return new \ArrayObject();
+        });
+
+        $middleware = new CheckAuthUserInstanceOf();
+        $response = $middleware->handle($request, function () {
+            return new Response('ok-iface');
+        }, \Countable::class);
+
+        $this->assertSame('ok-iface', $response->getContent());
+    }
+
     public function testCheckAuthUserIsAvailableAllowsWhenNoUser()
     {
         $request = Request::create('/auth', 'GET');

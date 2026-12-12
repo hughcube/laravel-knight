@@ -17,7 +17,12 @@ class OnlyDebugModeGuard
 {
     public function handle(Request $request, Closure $next)
     {
-        if (! app()->hasDebugModeEnabled()) {
+        $app = app();
+        $debug = method_exists($app, 'hasDebugModeEnabled')
+            ? $app->hasDebugModeEnabled()
+            : (bool) $app['config']->get('app.debug');
+
+        if (! $debug) {
             throw new AccessDeniedHttpException('Only accessible in debug mode!');
         }
 

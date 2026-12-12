@@ -208,4 +208,86 @@ class GuardMiddlewareTest extends TestCase
             return new Response('ok');
         });
     }
+
+    public function testOnlyIpGuardDeniesNullIpWithoutTypeErrorAndSupportsCommaList()
+    {
+        $middleware = new OnlyIpGuard();
+
+        $response = $middleware->handle($this->makeRequestWithIp('10.0.0.5'), function () {
+            return new Response('ok');
+        }, '127.0.0.1, 10.0.0.0/8');
+        $this->assertSame('ok', $response->getContent());
+
+        $nullIpRequest = Request::create('/', 'GET');
+        $nullIpRequest->server->remove('REMOTE_ADDR');
+
+        $this->expectException(AccessDeniedHttpException::class);
+        $middleware->handle($nullIpRequest, function () {
+            return new Response('ok');
+        }, '127.0.0.1');
+    }
+
+    public function testOnlyLocalGuardSupportsIpv6AndDeniesNullIp()
+    {
+        $this->setEnvironment('production');
+        $middleware = new OnlyLocalGuard();
+
+        $ipv6Resp = $middleware->handle($this->makeRequestWithIp('::1'), function () {
+            return new Response('ok-v6');
+        });
+        $this->assertSame('ok-v6', $ipv6Resp->getContent());
+
+        $this->setEnvironment('local');
+        $localV6Resp = $middleware->handle($this->makeRequestWithIp('2001:4860:4860::8888'), function () {
+            return new Response('ok-local-v6');
+        });
+        $this->assertSame('ok-local-v6', $localV6Resp->getContent());
+
+        $nullIpRequest = Request::create('/', 'GET');
+        $nullIpRequest->server->remove('REMOTE_ADDR');
+
+        $this->expectException(AccessDeniedHttpException::class);
+        $middleware->handle($nullIpRequest, function () {
+            return new Response('ok');
+        });
+    }
+
+    public function testOnlyPrivateIpGuardAllowsLoopbackAndCgnatAndDeniesNull()
+    {
+        $middleware = new OnlyPrivateIpGuard();
+
+        foreach (['127.0.0.1', '::1', '100.64.0.1', '169.254.1.1', 'fe80::1'] as $ip) {
+            $resp = $middleware->handle($this->makeRequestWithIp($ip), function () {
+                return new Response('ok');
+            });
+            $this->assertSame('ok', $resp->getContent(), "Expected private guard to allow {$ip}");
+        }
+
+        $nullIpRequest = Request::create('/', 'GET');
+        $nullIpRequest->server->remove('REMOTE_ADDR');
+
+        $this->expectException(AccessDeniedHttpException::class);
+        $middleware->handle($nullIpRequest, function () {
+            return new Response('ok');
+        });
+    }
+
+    public function testOnlyPublicIpGuardDeniesLoopbackReservedCgnatAndNullIp()
+    {
+        $middleware = new OnlyPublicIpGuard();
+
+        foreach (['127.0.0.1', '::1', '100.64.0.1', '169.254.1.1', 'not-an-ip', ''] as $ip) {
+            $caught = null;
+            try {
+                $middleware->handle($this->makeRequestWithIp($ip), function () {
+                    return new Response('ok');
+                });
+            } catch (AccessDeniedHttpException $e) {
+                $caught = $e;
+            }
+
+            $this->assertInstanceOf(AccessDeniedHttpException::class, $caught, "Expected public guard to deny {$ip}");
+            $this->assertStringContainsString('public ip', $caught->getMessage());
+        }
+    }
 }
