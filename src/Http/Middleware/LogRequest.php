@@ -100,7 +100,8 @@ class LogRequest
      * @param  array<string, mixed>  $requestSnapshot
      * @return void
      */
-    protected function safeLog(Request $request, ?Response $response, ?Throwable $exception, $startTime, array $requestSnapshot): void {
+    protected function safeLog(Request $request, ?Response $response, ?Throwable $exception, $startTime, array $requestSnapshot): void
+    {
         try {
             $durationMs = round((hrtime(true) - $startTime) / 1000000, 2);
             $uri = $requestSnapshot['uri'] ?? $this->safeGetUri($request);
@@ -157,7 +158,8 @@ class LogRequest
      * @param  float  $durationMs
      * @return string
      */
-    protected function formatMessage(string $method, string $uri, ?Response $response, ?Throwable $exception, float $durationMs): string {
+    protected function formatMessage(string $method, string $uri, ?Response $response, ?Throwable $exception, float $durationMs): string
+    {
         if (null !== $exception) {
             return sprintf('HTTP %s %s EXCEPTION(%s) %.2fms', $method, $uri, get_class($exception), $durationMs);
         }
@@ -522,7 +524,8 @@ class LogRequest
      * @param  int  $depth
      * @return array<mixed>
      */
-    protected function boundArrayValues(array $data, int $maxBytes, bool &$truncated, int &$remainingBudget, int $depth = 0): array {
+    protected function boundArrayValues(array $data, int $maxBytes, bool &$truncated, int &$remainingBudget, int $depth = 0): array
+    {
         if ($depth >= $this->getMaxRecursionDepth()) {
             $truncated = true;
 
